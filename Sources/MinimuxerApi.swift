@@ -27,6 +27,7 @@ public enum ProfileDumpMode: Sendable {
 public enum DeviceConnectionMode: String, Codable, Sendable {
     case localVPN      // On-device loopback VPN
     case remoteServer  // Remote server endpoint ex: externalServer on VPN, on LAN, on router, etc
+    case directLockdown  // ldprobe transport, no loopback VPN (AGPL-3.0, credit zhosix/ldprobe)
     // invalid state
     case notConfigured
 }

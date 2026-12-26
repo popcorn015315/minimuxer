@@ -33,6 +33,9 @@ actor DeviceConnectionManager {
     var remoteServerIp: String?
     var isRemoteServerIpReachable = false
 
+    // directLockdown params (ldprobe transport, no loopback VPN)
+    var isDirectLockdownReachable = false
+
     private let lock = NSLock()
     private nonisolated(unsafe) var cachedDeviceProbeTimeout: Int
 
@@ -162,6 +165,29 @@ actor DeviceConnectionManager {
                   • override peer reachable: \(isOverridePeerIpReachable)
                 
                 """)
+                return true
+
+            case .directLockdown:
+                // ldprobe probe: QueryType over mapped-IPv6 socket bound
+                // to lo0, sourced from en0/bridge100. No utun scan, no VPN.
+                let reachable = await Task.detached(priority: .userInitiated) {
+                    LockdownDirectProxy.probe()
+                }.value
+                if lastConnectionMode == connectionMode && reachable == isDirectLockdownReachable {
+                    debugLog("[minimuxer] [iface] no directLockdown state changes detected, skipping refresh")
+                    return false
+                }
+                isDirectLockdownReachable = reachable
+                // clear VPN/remote states; endpoint is 127.0.0.1 via proxy
+                connectionConfigCache?.setRemoteReachable(false)
+                connectionConfigCache?.setTunnelIfaceIp(nil)
+                connectionConfigCache?.setTunnelIfaceSubnetMask(nil)
+                connectionConfigCache?.setTunnelPeerIp(reachable ? "127.0.0.1" : nil)
+                connectionConfigCache?.setTunnelPeerSubnetMask(nil)
+                connectionConfigCache?.setTunnelPeerReachable(reachable)
+                connectionConfigCache?.setOverrideTunnelPeerReachable(false)
+                reportedPeerIp = nil
+                debugLog("[minimuxer] [iface] refresh directLockdown reachable=\(reachable) (probe fail -> UI may fallback .localVPN)")
                 return true
 
             case .remoteServer:

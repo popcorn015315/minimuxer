@@ -148,7 +148,8 @@ final internal class MinimuxerImpl: MinimuxerAPI {
                     }
                 }
 
-            case .remoteServer:
+            case .remoteServer, .directLockdown:
+                // directLockdown needs no utun/ipsec: ldprobe socket path.
                 break
         }
 
@@ -168,6 +169,9 @@ final internal class MinimuxerImpl: MinimuxerAPI {
                 case .localVPN:
                     debugLog("[minimuxer] minimuxer not ready: tunnel peer IP not available despite tunnel iface being present")
                     return .failure(.noDevice("VPN tunnel iface is up but tunnel peer IP is not yet reachable — VPN may not be routing device traffic correctly. Cause: \(error.localizedDescription)"))
+                case .directLockdown:
+                    debugLog("[minimuxer] minimuxer not ready: directLockdown probe failed (need Wi-Fi en0 or Personal Hotspot bridge100)")
+                    return .failure(.noDevice("Direct lockdownd endpoint not reachable — connect Wi-Fi or enable Personal Hotspot. Cause: \(error.localizedDescription)"))
                 case .remoteServer:
                     debugLog("[minimuxer] minimuxer not ready: remote endpoint IP is not configured or reachable")
                     return .failure(.noDevice("Remote endpoint IP is not configured or reachable. Cause: \(error.localizedDescription)"))
@@ -182,6 +186,9 @@ final internal class MinimuxerImpl: MinimuxerAPI {
                 case .localVPN:
                     debugLog("[minimuxer] minimuxer not ready: failed to connect to tunnel peer IP")
                     return .failure(.invalidVPN("VPN tunnel iface is up and tunnel peer IP \(deviceIp) is known, but TCP port poll failed — device may be unreachable on this interface"))
+                case .directLockdown:
+                    debugLog("[minimuxer] minimuxer not ready: failed to connect to directLockdown proxy")
+                    return .failure(.notReachable("Direct lockdownd proxy at \(deviceIp) is configured, but TCP port poll failed"))
                 case .remoteServer:
                     debugLog("[minimuxer] minimuxer not ready: failed to connect to remote endpoint IP \(deviceIp)")
                     return .failure(.notReachable("Remote endpoint \(deviceIp) is configured, but TCP port poll failed — target device is unreachable"))
@@ -255,7 +262,7 @@ final internal class MinimuxerImpl: MinimuxerAPI {
     }
     
     private func connectionNotConfiguredError() -> MinimuxerError{
-        let modes: [DeviceConnectionMode] = [.localVPN, .remoteServer]
+        let modes: [DeviceConnectionMode] = [.localVPN, .remoteServer, .directLockdown]
         debugLog("[minimuxer] minimuxer not ready: connection mode not configured. Supported modes: \(modes)")
         return MinimuxerError.connectionModeNotConfigured("Connection mode not configured. Supported modes: \(modes)")
     }
@@ -298,9 +305,12 @@ final internal class MinimuxerImpl: MinimuxerAPI {
             $0.lastDocsPath = mountPath // record the mountPath
             $0.preferredProtocol = preferred
         }
+        // directLockdown uses a classic lockdown pairing record only
+        // (created once over USB); RemotePairing files do not apply.
+        let effectivePreferred: PairingProtocol? = connectionMode == .directLockdown ? .lockdown : preferred
         // let idevice initialize its state
         try await runWithChecks("while starting gateway", catchAll: { .invalidPairing(protocol: self.activeProtocol, reason: $0) }) {
-            try await self.gateway.start(pairingFileContent: pairingFile, preferred: preferred)
+            try await self.gateway.start(pairingFileContent: pairingFile, preferred: effectivePreferred)
         }
         if self.gateway.requiresUsbmuxd {
             // retarget usbmuxd to our fake usbmuxd server (over network)

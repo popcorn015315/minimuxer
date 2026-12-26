@@ -8,6 +8,7 @@
 import Network
 import Foundation
 import Combine
+internal import MinimuxerCommon
 
 final internal class NetworkObserverService: NetworkObserverAPI, @unchecked Sendable {
 
@@ -21,6 +22,8 @@ final internal class NetworkObserverService: NetworkObserverAPI, @unchecked Send
     let connectionManager: DeviceConnectionManager
     let endpoint: DeviceEndpoint
     let proxyServer: UsbmuxdProxyServer
+    // directLockdown (ldprobe) local relay to lockdownd:62078
+    let lockdownProxy = LockdownDirectProxy()
 
     private let monitor = NWPathMonitor()
     private let queue = DispatchQueue(label: "net.monitor")
@@ -104,6 +107,7 @@ final internal class NetworkObserverService: NetworkObserverAPI, @unchecked Send
                 return
                 
             case .localVPN:
+                lockdownProxy.stop()
                 verboseLog("[minimuxer] [net] retrive the first uTun vpn interface info")
                 if let info = await manager.vpnIface {
                     verboseLog("""
@@ -141,7 +145,25 @@ final internal class NetworkObserverService: NetworkObserverAPI, @unchecked Send
                     self.proxyServer.notifyDeviceDetached()
                 }
             
+            case .directLockdown:
+                let reachable = await manager.isDirectLockdownReachable
+                if reachable, lockdownProxy.start() {
+                    // idevice/libimobiledevice dial 127.0.0.1:<proxyPort>;
+                    // proxy relays via ldprobe socket to lockdownd:62078.
+                    await manager.gateway.setPort(lockdownProxy.port, for: .lockdown)
+                    await self.endpoint.update("127.0.0.1")
+                    self.proxyServer.notifyDeviceAttached(tunnelPeerIp: "127.0.0.1")
+                    verboseLog("[minimuxer] [net] directLockdown proxy on 127.0.0.1:\(lockdownProxy.port), no loopback VPN")
+                } else {
+                    lockdownProxy.stop()
+                    await manager.gateway.setPort(MinimuxerConstants.lockdowndPort, for: .lockdown)
+                    await self.endpoint.clear()
+                    self.proxyServer.notifyDeviceDetached()
+                    verboseLog("[minimuxer] [net] directLockdown unreachable, proxy stopped, port restored 62078")
+                }
+
             case .remoteServer:
+                lockdownProxy.stop()
                 let isReachable = await manager.isRemoteServerIpReachable
                 if let remoteIp = await manager.remoteServerIp {
                     verboseLog("""
