@@ -582,7 +582,7 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI, @uncheck
         }
 
         var provider: OpaquePointer? = nil
-        let provErr = try withSockaddr(ip: deviceEndpointIp, port: MinimuxerConstants.lockdowndPort) { sockaddrPtr, _ in
+        let provErr = try withSockaddr(ip: deviceEndpointIp, port: getPort(for: .lockdown)) { sockaddrPtr, _ in
             sockaddrPtr.withMemoryRebound(to: idevice_sockaddr.self, capacity: 1) { reboundPtr in
                 return idevice_tcp_provider_new(reboundPtr, tempPairingFile, MinimuxerConstants.appName, &provider)
             }
@@ -1469,9 +1469,9 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI, @uncheck
             throw IdeviceGatewayError(.connectionFailed, reason: "Temporary pairing file was nil")
         }
 
-        verboseLog("[IdeviceGateway] creating TCP provider to \(deviceEndpointIp):\(MinimuxerConstants.lockdowndPort)...")
+        verboseLog("[IdeviceGateway] creating TCP provider to \(deviceEndpointIp):\(getPort(for: .lockdown))...")
         var provider: OpaquePointer? = nil
-        let provErr = try withSockaddr(ip: deviceEndpointIp, port: MinimuxerConstants.lockdowndPort) { sockaddrPtr, _ in
+        let provErr = try withSockaddr(ip: deviceEndpointIp, port: getPort(for: .lockdown)) { sockaddrPtr, _ in
             sockaddrPtr.withMemoryRebound(to: idevice_sockaddr.self, capacity: 1) { reboundPtr in
                 return idevice_tcp_provider_new(reboundPtr, tempPairingFile, MinimuxerConstants.appName, &provider)
             }
