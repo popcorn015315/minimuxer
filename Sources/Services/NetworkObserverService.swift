@@ -24,6 +24,8 @@ final internal class NetworkObserverService: NetworkObserverAPI, @unchecked Send
     let proxyServer: UsbmuxdProxyServer
     // directLockdown (ldprobe) local relay to lockdownd:62078
     let lockdownProxy = LockdownDirectProxy()
+    // directLockdown relay to RemotePairing daemon:49152 (RP record path)
+    let remotePairingProxy = LockdownDirectProxy(targetPort: MinimuxerConstants.remotePairingPort)
 
     private let monitor = NWPathMonitor()
     private let queue = DispatchQueue(label: "net.monitor")
@@ -151,12 +153,17 @@ final internal class NetworkObserverService: NetworkObserverAPI, @unchecked Send
                     // idevice/libimobiledevice dial 127.0.0.1:<proxyPort>;
                     // proxy relays via ldprobe socket to lockdownd:62078.
                     await manager.gateway.setPort(lockdownProxy.port, for: .lockdown)
+                    if remotePairingProxy.start() {
+                        await manager.gateway.setPort(remotePairingProxy.port, for: .rppairing)
+                    }
                     await self.endpoint.update("127.0.0.1")
                     self.proxyServer.notifyDeviceAttached(tunnelPeerIp: "127.0.0.1")
                     verboseLog("[minimuxer] [net] directLockdown proxy on 127.0.0.1:\(lockdownProxy.port), no loopback VPN")
                 } else {
                     lockdownProxy.stop()
+                    remotePairingProxy.stop()
                     await manager.gateway.setPort(MinimuxerConstants.lockdowndPort, for: .lockdown)
+                    await manager.gateway.setPort(MinimuxerConstants.remotePairingPort, for: .rppairing)
                     await self.endpoint.clear()
                     self.proxyServer.notifyDeviceDetached()
                     verboseLog("[minimuxer] [net] directLockdown unreachable, proxy stopped, port restored 62078")

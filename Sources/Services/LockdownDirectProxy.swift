@@ -23,6 +23,8 @@ import Darwin
 /// socket, so existing idevice/libimobiledevice TCP code can keep
 /// dialing a plain IPv4 endpoint (127.0.0.1 + proxy port).
 final class LockdownDirectProxy: @unchecked Sendable {
+    let targetPort: UInt16
+    init(targetPort: UInt16 = 62078) { self.targetPort = targetPort }
     private(set) var port: UInt16 = 0
     private var listenFD: Int32 = -1
     private var stopped = false
@@ -77,7 +79,7 @@ final class LockdownDirectProxy: @unchecked Sendable {
     /// recipe: AF_INET6 dual-stack, IPV6_V6ONLY=0, IPV6_BOUND_IF=lo0,
     /// source bound to ::ffff:<interface IPv4>, destination
     /// ::ffff:0.0.0.0:62078. Returns -1 on failure.
-    static func connectLockdownd(timeoutMs: Int32 = 1500) -> Int32 {
+    static func connectLockdownd(targetPort: UInt16 = 62078, timeoutMs: Int32 = 1500) -> Int32 {
         guard let source = sourceIPv4() else { return -1 }
         let fd = socket(AF_INET6, SOCK_STREAM, 0)
         guard fd >= 0 else { return -1 }
@@ -111,7 +113,7 @@ final class LockdownDirectProxy: @unchecked Sendable {
         var dst = sockaddr_in6()
         dst.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
         dst.sin6_family = sa_family_t(AF_INET6)
-        dst.sin6_port = UInt16(62078).bigEndian
+        dst.sin6_port = targetPort.bigEndian
         _ = "::ffff:0.0.0.0".withCString { inet_pton(AF_INET6, $0, &dst.sin6_addr) }
         let rc = withUnsafePointer(to: &dst) { p in
             p.withMemoryRebound(to: sockaddr.self, capacity: 1) {
@@ -221,7 +223,7 @@ final class LockdownDirectProxy: @unchecked Sendable {
     private func relay(_ client: Int32) {
         var noSigPipe: Int32 = 1
         setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
-        let upstream = Self.connectLockdownd()
+        let upstream = Self.connectLockdownd(targetPort: targetPort)
         guard upstream >= 0 else { close(client); return }
         let group = DispatchGroup()
         group.enter()
