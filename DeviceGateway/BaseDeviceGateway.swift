@@ -35,6 +35,8 @@ open class BaseDeviceGateway: @unchecked Sendable {
     public package(set) var deviceEndpointIp: String? = nil
     public package(set) var isInitialized: Bool = false
     private var protocolPorts: [PairingProtocol: UInt16] = [:]
+    // Direct-mode relay port must survive gateway recreation.
+    public static var lockdownPortOverride: UInt16? = nil
 
     public init() throws {
         if Self.self === BaseDeviceGateway.self {
@@ -55,7 +57,10 @@ open class BaseDeviceGateway: @unchecked Sendable {
     }
 
     public func getPort(for protocolType: PairingProtocol) -> UInt16 {
-        protocolPorts[protocolType] ?? protocolType.defaultPort
+        if protocolType == .lockdown, let override = Self.lockdownPortOverride {
+            return override
+        }
+        return protocolPorts[protocolType] ?? protocolType.defaultPort
     }
 
     private var logTag: String {
@@ -66,6 +71,9 @@ open class BaseDeviceGateway: @unchecked Sendable {
         guard protocolPorts[protocolType] != port else { return }
         debugLog("[\(logTag)] setPort(\(port), for: .\(protocolType)) called")
         protocolPorts[protocolType] = port
+        if protocolType == .lockdown {
+            Self.lockdownPortOverride = port == protocolType.defaultPort ? nil : port
+        }
         invalidateConnection()
     }
 
