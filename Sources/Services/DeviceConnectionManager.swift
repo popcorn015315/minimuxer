@@ -171,7 +171,12 @@ actor DeviceConnectionManager {
                 // ldprobe probe: QueryType over mapped-IPv6 socket bound
                 // to lo0, sourced from en0/bridge100. No utun scan, no VPN.
                 let reachable = await Task.detached(priority: .userInitiated) {
-                    LockdownDirectProxy.probe()
+                    // Probe is flaky on first try; retry a few times.
+                    for _ in 0..<4 {
+                        if LockdownDirectProxy.probe() { return true }
+                        Thread.sleep(forTimeInterval: 0.4)
+                    }
+                    return false
                 }.value
                 if lastConnectionMode == connectionMode && reachable == isDirectLockdownReachable {
                     debugLog("[minimuxer] [iface] no directLockdown state changes detected, skipping refresh")

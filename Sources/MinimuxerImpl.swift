@@ -308,7 +308,9 @@ final internal class MinimuxerImpl: MinimuxerAPI {
         // directLockdown relays both lockdownd and the RemotePairing
         // daemon; on iOS 27 only an RPPairing record can be minted
         // on-device, so prefer it and fall back to classic if present.
-        let effectivePreferred: PairingProtocol? = connectionMode == .directLockdown ? .rppairing : preferred
+        let effectivePreferred: PairingProtocol? = connectionMode == .directLockdown
+            ? (pairingFile.contains("HostID") ? .lockdown : .rppairing)
+            : preferred
         // let idevice initialize its state
         try await runWithChecks("while starting gateway", catchAll: { .invalidPairing(protocol: self.activeProtocol, reason: $0) }) {
             try await self.gateway.start(pairingFileContent: pairingFile, preferred: effectivePreferred)
