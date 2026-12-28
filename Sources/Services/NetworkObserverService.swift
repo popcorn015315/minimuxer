@@ -156,8 +156,8 @@ final internal class NetworkObserverService: NetworkObserverAPI, @unchecked Send
                     if remotePairingProxy.start() {
                         await manager.gateway.setPort(remotePairingProxy.port, for: .rppairing)
                     }
-                    await self.endpoint.update("127.0.0.1")
-                    self.proxyServer.notifyDeviceAttached(tunnelPeerIp: "127.0.0.1")
+                    await self.endpoint.update(LockdownDirectProxy.sourceIPv4()?.ip ?? "127.0.0.1")
+                    self.proxyServer.notifyDeviceAttached(tunnelPeerIp: LockdownDirectProxy.sourceIPv4()?.ip ?? "127.0.0.1")
                     verboseLog("[minimuxer] [net] directLockdown proxy on 127.0.0.1:\(lockdownProxy.port), no loopback VPN")
                 } else {
                     lockdownProxy.stop()
