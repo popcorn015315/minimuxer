@@ -35,7 +35,7 @@ extension String {
 
 public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI, @unchecked Sendable {
     public static let shared = IdeviceGateway()
-    public let requiresUsbmuxd: Bool = false
+    public let requiresUsbmuxd: Bool = true // Direct mode relays lockdown through the usbmuxd proxy
     var lastError: Error? = nil
 
     private func getRustPlistString(_ node: plist_t) -> String? {
