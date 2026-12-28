@@ -178,11 +178,25 @@ final internal class UsbmuxdProxyServer {
     }
 
     private func processPacketData(_ data: Data, on connection: NWConnection) {
+        guard let packet = RawPacket(data: data) else { return }
+
+        if (packet.plist["MessageType"] as? String) == "Connect" {
+            let rawPort = (packet.plist["PortNumber"] as? NSNumber)?.uint16Value ?? 0
+            let targetPort = UInt16(bigEndian: rawPort)
+            verboseLog("[minimuxer] usbmux Connect port=\(targetPort)")
+            let upstream = LockdownDirectProxy.connectLockdownd(targetPort: targetPort, timeoutMs: 3000)
+            let ok = upstream >= 0
+            let response: [String: Any] = ["MessageType": "Result", "Number": ok ? 0 : 3]
+            let responseData = RawPacket(plist: response, version: 1, message: 8, tag: packet.tag).data
+            connection.send(content: responseData, completion: .contentProcessed { [weak self] _ in
+                guard let self = self, ok else { connection.cancel(); return }
+                self.relay(connection: connection, upstream: upstream)
+            })
+            return
+        }
         defer {
             readNextPacket(on: connection)
         }
-
-        guard let packet = RawPacket(data: data) else { return }
 
         do {
             let response = try handlePacket(packet)
@@ -293,5 +307,49 @@ final internal class UsbmuxdProxyServer {
             }
         }
         return data
+    }
+}
+
+
+extension UsbmuxdProxyServer {
+    fileprivate func relay(connection: NWConnection, upstream: Int32) {
+        // upstream -> client
+        DispatchQueue.global(qos: .userInitiated).async {
+            var buf = [UInt8](repeating: 0, count: 65536)
+            while true {
+                let n = recv(upstream, &buf, buf.count, 0)
+                if n <= 0 { break }
+                let data = Data(buf[0..<n])
+                let sem = DispatchSemaphore(value: 0)
+                connection.send(content: data, completion: .contentProcessed { _ in sem.signal() })
+                sem.wait()
+            }
+            shutdown(upstream, SHUT_RDWR)
+            connection.cancel()
+        }
+        // client -> upstream
+        func pump() {
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, isComplete, error in
+                if let data = data, !data.isEmpty {
+                    data.withUnsafeBytes { raw in
+                        if let base = raw.baseAddress {
+                            var sent = 0
+                            while sent < data.count {
+                                let n = send(upstream, base + sent, data.count - sent, 0)
+                                if n <= 0 { break }
+                                sent += n
+                            }
+                        }
+                    }
+                }
+                if isComplete || error != nil {
+                    shutdown(upstream, SHUT_RDWR)
+                    close(upstream)
+                    return
+                }
+                pump()
+            }
+        }
+        pump()
     }
 }

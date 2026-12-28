@@ -631,6 +631,11 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI, @uncheck
         debugLog("[IdeviceGateway] performWithEitherService(\(serviceName)) started, mode = .\(pairingFileType)")
         if pairingFileType == .rppairing {
             return try performWithService(connect: connectRP, cleanup: cleanup, serviceName: serviceName, action: action)
+        } else if Self.lockdownPortOverride != nil {
+            // Direct mode: idevice dials 62078 directly through the TCP
+            // provider, which the sandbox blocks. Route through our
+            // usbmuxd proxy instead; it relays via the ldprobe socket.
+            return try performWithUsbmuxdService(connect: connectLockdown, cleanup: cleanup, serviceName: serviceName, action: action)
         } else {
             return try performWithTcpService(connect: connectLockdown, cleanup: cleanup, serviceName: serviceName, action: action)
         }
