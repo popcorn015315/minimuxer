@@ -640,7 +640,12 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI, @uncheck
         debugLog("[IdeviceGateway] fetchUDID() started, mode = .\(pairingFileType)")
         try verifyInitialized()
 
-        let hwUdid = try syncGetLockdownValue(key: "UniqueDeviceID")
+        let hwUdid: String
+        do {
+            hwUdid = try syncGetLockdownValue(key: "UniqueDeviceID")
+        } catch {
+            throw IdeviceGatewayError(.serviceError, reason: "diag endpoint=\(deviceEndpointIp ?? "nil") lockdownPort=\(getPort(for: .lockdown)) rpPort=\(getPort(for: .rppairing)) err=\(error)")
+        }
         if !hwUdid.isEmpty {
             verboseLog("[IdeviceGateway] fetchUDID: retrieved live UDID: \(hwUdid)")
             return hwUdid
