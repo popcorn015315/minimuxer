@@ -742,7 +742,7 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI, @uncheck
                         let msg = self.getErrorMessage(from: installErr)
                         debugLog("[IdeviceGateway] installProvisioningProfile() misagent_install failed: \(msg)")
                         defer { safeFreeError(installErr) }
-                        throw IdeviceGatewayError(.serviceError, reason: "Failed to install profile, error: (\(msg))")
+                        throw IdeviceGatewayError(.serviceError, reason: "Failed to install profile diag=\(UserDefaults.standard.stringArray(forKey: \"directRelayDiag\") ?? []), error: (\(msg))")
                     }
                     debugLog("[IdeviceGateway] installProvisioningProfile() misagent_install succeeded")
                 }

@@ -190,7 +190,7 @@ final internal class UsbmuxdProxyServer {
             let responseData = RawPacket(plist: response, version: 1, message: 8, tag: packet.tag).data
             connection.send(content: responseData, completion: .contentProcessed { [weak self] _ in
                 guard let self = self, ok else { connection.cancel(); return }
-                self.relay(connection: connection, upstream: upstream)
+                self.relay(connection: connection, upstream: upstream, port: targetPort)
             })
             return
         }
@@ -312,18 +312,27 @@ final internal class UsbmuxdProxyServer {
 
 
 extension UsbmuxdProxyServer {
-    fileprivate func relay(connection: NWConnection, upstream: Int32) {
+    fileprivate func relay(connection: NWConnection, upstream: Int32, port: UInt16 = 0) {
+        let diagLock = NSLock(); var bytesUp = 0; var bytesDown = 0
+        func saveDiag() {
+            diagLock.lock(); let u = bytesUp; let d = bytesDown; diagLock.unlock()
+            var log = UserDefaults.standard.stringArray(forKey: "directRelayDiag") ?? []
+            log.append("port=\(port) up=\(u) down=\(d)")
+            UserDefaults.standard.set(Array(log.suffix(8)), forKey: "directRelayDiag")
+        }
         // upstream -> client
         DispatchQueue.global(qos: .userInitiated).async {
             var buf = [UInt8](repeating: 0, count: 65536)
             while true {
                 let n = recv(upstream, &buf, buf.count, 0)
                 if n <= 0 { break }
+                diagLock.lock(); bytesDown += n; diagLock.unlock()
                 let data = Data(buf[0..<n])
                 let sem = DispatchSemaphore(value: 0)
                 connection.send(content: data, completion: .contentProcessed { _ in sem.signal() })
                 sem.wait()
             }
+            saveDiag()
             shutdown(upstream, SHUT_RDWR)
             connection.cancel()
         }
@@ -331,6 +340,7 @@ extension UsbmuxdProxyServer {
         func pump() {
             connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, isComplete, error in
                 if let data = data, !data.isEmpty {
+                    diagLock.lock(); bytesUp += data.count; diagLock.unlock()
                     data.withUnsafeBytes { raw in
                         if let base = raw.baseAddress {
                             var sent = 0
