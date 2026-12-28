@@ -322,6 +322,10 @@ final internal class MinimuxerImpl: MinimuxerAPI {
             try await restartMuxerServer()
         }
         
+        // Classic lockdown over the network needs a live heartbeat
+        // session, otherwise iOS drops service connections (misagent,
+        // AFC) right after they start.
+        await self.heartbeat.start()
         // mark ready!
         await state.with{
             $0.status = .started
@@ -338,6 +342,7 @@ final internal class MinimuxerImpl: MinimuxerAPI {
             return task
         }
         _ = await oldTask?.result       // await cancelled mount task completion
+        await self.heartbeat.stop()
         if self.gateway.requiresUsbmuxd {
             await self.proxyServer.stop()
         }
