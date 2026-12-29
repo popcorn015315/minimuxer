@@ -115,11 +115,12 @@ final internal class MinimuxerImpl: MinimuxerAPI {
         }
 
         // check connection status first
+        // Direct mode also works over Personal Hotspot (bridge100),
+        // which NWPathMonitor does not report as Wi-Fi.
+        let directMode = await getConnectionMode() == .directLockdown
         if withNetworkCheck && !(
-            self.network.isWifiSatisfied   /* ||
-            self.network.isWiredSatisfied     ||
-            self.network.isUsbSatisfied       ||
-            self.network.isBridgeSatisfied */
+            self.network.isWifiSatisfied ||
+            (directMode && self.network.isBridgeSatisfied)
         ){
             debugLog("[minimuxer] minimuxer not ready: no network connection")
             return .failure(.noConnection("No wifi interface satisfied"))
