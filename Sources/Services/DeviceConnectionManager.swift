@@ -35,6 +35,11 @@ actor DeviceConnectionManager {
 
     // directLockdown params (ldprobe transport, no loopback VPN)
     var isDirectLockdownReachable = false
+    // Probe can flap false seconds after a successful fetchUDID (log
+    // 2027-01-02: reachable=true, UDID ok, then reachable=false tore
+    // down the working proxy/ports). Require consecutive failures
+    // before declaring Direct unreachable.
+    private var directLockdownProbeFailures = 0
 
     private let lock = NSLock()
     private nonisolated(unsafe) var cachedDeviceProbeTimeout: Int
@@ -170,14 +175,28 @@ actor DeviceConnectionManager {
             case .directLockdown:
                 // ldprobe probe: QueryType over mapped-IPv6 socket bound
                 // to lo0, sourced from en0/bridge100. No utun scan, no VPN.
-                let reachable = await Task.detached(priority: .userInitiated) {
+                let probeReachable = await Task.detached(priority: .userInitiated) {
                     // Probe is flaky on first try; retry a few times.
-                    for _ in 0..<4 {
+                    for _ in 0..<6 {
                         if LockdownDirectProxy.probe() { return true }
-                        Thread.sleep(forTimeInterval: 0.4)
+                        Thread.sleep(forTimeInterval: 0.5)
                     }
                     return false
                 }.value
+                // Hysteresis: one flaky refresh must not tear down a
+                // working Direct proxy. Only 3 consecutive failed
+                // refreshes (each already 6 probes) mark unreachable.
+                let reachable: Bool
+                if probeReachable {
+                    directLockdownProbeFailures = 0
+                    reachable = true
+                } else if isDirectLockdownReachable {
+                    directLockdownProbeFailures += 1
+                    reachable = directLockdownProbeFailures < 3
+                    debugLog("[minimuxer] [iface] directLockdown probe failed (\(directLockdownProbeFailures)/3), keeping reachable=\(reachable)")
+                } else {
+                    reachable = false
+                }
                 if lastConnectionMode == connectionMode && reachable == isDirectLockdownReachable {
                     debugLog("[minimuxer] [iface] no directLockdown state changes detected, skipping refresh")
                     return false
